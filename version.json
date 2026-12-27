@@ -1,6 +1,6 @@
 {
-  "version": "v2.3",
+  "version": "v2.4",
   "file": "Genshin Recap v2.exe",
-  "sha256": "372d701d3139a836238e709a266856e9626efe5ea17b75262ce270e49edf2d23",
-  "notes": "Your quest shows up after a few lines, Quest Completed is caught more reliably, and the story follows you when you switch quests."
+  "sha256": "0d966fdd55507eeeb03893db3671366b22685e09f99d74c936132d17556a2722",
+  "notes": "The archive keeps two columns in a small window, \"All quests\" stays in reach while you read a saved story, and light mode has softer colours."
 }
