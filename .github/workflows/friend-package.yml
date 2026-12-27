@@ -1,0 +1,122 @@
+name: Folder package
+on:
+  push:
+    branches: ["claude/project-thread-plo6b2"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyinstaller==6.22.3
+      - name: Build
+        shell: pwsh
+        run: |
+          python packaging\build_folder_app.py "Genshin Recap v2.exe" out v2.2
+          python packaging\build_folder_app.py "Genshin Recap v2.exe" outtest v2.2 --test-update
+          Compress-Archive -Path "out\Genshin Recap" -DestinationPath "Genshin-Recap-v2.2.zip"
+          Compress-Archive -Path "outtest\Genshin Recap" -DestinationPath "update-test.zip"
+          Get-FileHash *.zip | Format-List
+          "Python files by signature:"
+          Get-ChildItem out -Recurse -Include *.dll, *.pyd | Get-AuthenticodeSignature | Group-Object Status, { $_.SignerCertificate.Subject } | Format-Table Count, Name -Wrap
+          Get-ChildItem "out\Genshin Recap\_internal\*" -Include *.dll, *.pyd | Get-AuthenticodeSignature | Where-Object Status -ne Valid | ForEach-Object Path
+      - uses: actions/upload-artifact@v4
+        with: { name: package, path: Genshin-Recap-v2.2.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: update-test, path: update-test.zip }
+
+  scan:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: dl }
+      - name: Old versions
+        shell: bash
+        run: |
+          mkdir -p old
+          git show "6046cab:Genshin Recap v2.exe" > old/v2.0.exe
+          git show "0911179:Genshin Recap v2.exe" > old/v2.1.exe
+          git show "fd0015e:Genshin Recap v2.exe" > old/v2.2.exe
+          sha256sum old/*
+      - name: Scan
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          Get-MpPreference | Format-List DisableRealtimeMonitoring, MAPSReporting, CloudBlockLevel, SubmitSamplesConsent, PUAProtection, ExclusionPath
+          $p = Get-MpPreference
+          foreach ($x in $p.ExclusionPath) { Remove-MpPreference -ExclusionPath $x }
+          Set-MpPreference -DisableRealtimeMonitoring $false -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -PUAProtection Enabled -DisableArchiveScanning $false
+          $mp = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
+          if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          & $mp -ValidateMapsConnection
+          New-Item -ItemType Directory t | Out-Null
+          # Harmless industry-standard test string: proves the scanner is really detecting things.
+          $e = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+          [IO.File]::WriteAllText("$PWD\t\control.txt", $e)
+          Expand-Archive dl\Genshin-Recap-v2.2.zip new
+          foreach ($level in "Default", "High") {
+            Set-MpPreference -CloudBlockLevel $level
+            foreach ($f in "t\control.txt", "old\v2.0.exe", "old\v2.1.exe", "old\v2.2.exe", "dl\Genshin-Recap-v2.2.zip", "new\Genshin Recap\Genshin Recap.exe", "new") {
+              "=== [$level] $f"
+              if (-not (Test-Path $f)) { "MISSING (removed by real-time protection?)"; continue }
+              & $mp -Scan -ScanType 3 -File "$PWD\$f" -DisableRemediation | Out-String
+              "exit $LASTEXITCODE"
+            }
+          }
+          "=== detections"
+          Get-MpThreatDetection | Format-List ThreatID, ProcessName, Resources, InitialDetectionTime
+          Get-MpThreat | Format-List ThreatName, SeverityID, CategoryID, Resources
+          exit 0
+
+  run:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [selftest, demo, demo-without-config, update]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.case == 'update' && 'update-test' || 'package' }}", path: dl }
+      - name: Run as a downloaded copy
+        shell: pwsh
+        run: |
+          $case = "${{ matrix.case }}"
+          Expand-Archive (Get-Item dl\*.zip) app
+          $dir = "$PWD\app\Genshin Recap"; $exe = "$dir\Genshin Recap.exe"
+          # Mark every file as downloaded from the internet, as Explorer does when unzipping.
+          Get-ChildItem $dir -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          if ($case -eq "demo-without-config") { Remove-Item "$exe.config" }
+          $h = "$env:RUNNER_TEMP\home"; $env:GENSHIN_RECAP_HOME = $h
+          $a = @{ FilePath = $exe; PassThru = $true }
+          if ($case -eq "selftest") { $a.ArgumentList = "--selftest" } elseif ($case -like "demo*") { $a.ArgumentList = "--demo" }
+          (Get-FileHash $exe).Hash
+          $p = Start-Process @a
+          $null = $p.WaitForExit($(if ($case -eq "update") { 150000 } else { 60000 }))
+          if ($case -eq "update") { Start-Sleep 30 }
+          "exited: $($p.HasExited) code: $($p.ExitCode)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$env:RUNNER_TEMP\screen.png")
+          Get-ChildItem $dir | Format-Table Name, Length
+          Get-ChildItem $dir -Filter *.exe | Get-FileHash | Format-List Path, Hash
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Genshin*" -or $_.Name -like "msedgewebview2*" } | Format-Table ProcessId, ParentProcessId, Name, ExecutablePath -Wrap
+          Get-ChildItem -Recurse -File $h -Include *.log, selftest.txt, config.json -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName }
+          Get-Process "Genshin Recap" -ErrorAction SilentlyContinue | ForEach-Object { taskkill /T /F /PID $_.Id }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: "screen-${{ matrix.case }}", path: "${{ runner.temp }}/screen.png" }
