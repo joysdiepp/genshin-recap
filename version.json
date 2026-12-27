@@ -1,6 +1,6 @@
 {
-  "version": "v2.1",
+  "version": "v2.3",
   "file": "Genshin Recap v2.exe",
-  "sha256": "218ebd293d6ceec36550ee86dbc7069c6e9fedfe787810fb2478d890210dae95",
-  "notes": "You can now change the width, the right-click menu opens at your mouse, and archive cards are easier to see."
+  "sha256": "372d701d3139a836238e709a266856e9626efe5ea17b75262ce270e49edf2d23",
+  "notes": "Your quest shows up after a few lines, Quest Completed is caught more reliably, and the story follows you when you switch quests."
 }

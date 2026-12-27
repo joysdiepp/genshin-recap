@@ -2,7 +2,7 @@
 
 A small Windows overlay that keeps a spoiler-free story of the Genshin Impact quest you're playing.
 
-**[Download Genshin Recap v2.1](https://github.com/joysdiepp/genshin-recap/raw/main/Genshin%20Recap%20v2.exe)**
+**[Download Genshin Recap v2.3](https://github.com/joysdiepp/genshin-recap/raw/main/Genshin%20Recap%20v2.exe)**
 
 1. Open the downloaded file. There's nothing to install.
 2. If Windows says it protected your PC, choose **More info**, then **Run anyway**. It says that because the app isn't signed.
