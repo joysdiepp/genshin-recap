@@ -1,6 +1,6 @@
 {
-  "version": "v2",
+  "version": "v2.1",
   "file": "Genshin Recap v2.exe",
-  "sha256": "c3ecb8174ad5d981055b72e31b6e874df503db168a44b5ab54d855f845cd7faf",
-  "notes": "The new design."
+  "sha256": "218ebd293d6ceec36550ee86dbc7069c6e9fedfe787810fb2478d890210dae95",
+  "notes": "You can now change the width, the right-click menu opens at your mouse, and archive cards are easier to see."
 }
