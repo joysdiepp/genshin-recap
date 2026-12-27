@@ -1,0 +1,48 @@
+name: Windows check
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  contents: read
+jobs:
+  run-app:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [released, new]
+        mode: ["--selftest", "--demo"]
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.version == 'new'
+      - uses: actions/checkout@v4
+        if: matrix.version == 'released'
+        with:
+          ref: main
+      - name: Run
+        shell: pwsh
+        run: |
+          $h = "$env:RUNNER_TEMP\home"
+          $env:GENSHIN_RECAP_HOME = $h
+          $p = Start-Process -FilePath ".\Genshin Recap v2.exe" -ArgumentList "${{ matrix.mode }}" -PassThru
+          $null = $p.WaitForExit(75000)
+          "exited: $($p.HasExited) code: $($p.ExitCode)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$env:RUNNER_TEMP\screen.png")
+          Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table | Out-String
+          foreach ($d in $h, "$HOME\.genshin_recap") {
+            if (Test-Path $d) {
+              Get-ChildItem -Recurse -File $d | ForEach-Object { "$($_.FullName) $($_.Length)" }
+              Get-ChildItem -Recurse -File $d -Include *.log, selftest.txt | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName }
+            }
+          }
+          if (-not $p.HasExited) { taskkill /T /F /PID $p.Id }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.version }}${{ matrix.mode }}
+          path: ${{ runner.temp }}/screen.png
