@@ -2,7 +2,7 @@ name: Folder package
 on:
   push:
     branches: ["claude/project-thread-plo6b2"]
-    paths: ["packaging/**"]
+    paths: ["packaging/**", ".github/workflows/friend-package.yml"]
 permissions:
   contents: read
 jobs:
@@ -92,6 +92,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: "${{ matrix.case == 'update' && 'update-test' || 'package' }}", path: dl }
       - name: Run as a downloaded copy
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $case = "${{ matrix.case }}"
@@ -101,11 +102,13 @@ jobs:
           Get-ChildItem $dir -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
           if ($case -eq "demo-without-config") { Remove-Item "$exe.config" }
           $h = "$env:RUNNER_TEMP\home"; $env:GENSHIN_RECAP_HOME = $h
-          $a = @{ FilePath = $exe; PassThru = $true }
-          if ($case -eq "selftest") { $a.ArgumentList = "--selftest" } elseif ($case -like "demo*") { $a.ArgumentList = "--demo" }
+          # Started directly: through the shell, Windows would wait for someone to click "Run" on a downloaded file.
+          $si = [Diagnostics.ProcessStartInfo]::new($exe)
+          $si.UseShellExecute = $false; $si.WorkingDirectory = $dir
+          if ($case -eq "selftest") { $si.Arguments = "--selftest" } elseif ($case -like "demo*") { $si.Arguments = "--demo" }
           (Get-FileHash $exe).Hash
-          $p = Start-Process @a
-          $null = $p.WaitForExit($(if ($case -eq "update") { 150000 } else { 60000 }))
+          $p = [Diagnostics.Process]::Start($si)
+          $null = $p.WaitForExit($(if ($case -eq "update") { 100000 } else { 50000 }))
           if ($case -eq "update") { Start-Sleep 30 }
           "exited: $($p.HasExited) code: $($p.ExitCode)"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -121,3 +124,23 @@ jobs:
           exit 0
       - uses: actions/upload-artifact@v4
         with: { name: "screen-${{ matrix.case }}", path: "${{ runner.temp }}/screen.png" }
+
+  save:
+    needs: [scan, run]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Keep the exact zip that was tested on this branch
+        run: |
+          mkdir -p dist
+          cp got/package/Genshin-Recap-v2.2.zip dist/
+          for d in got/screen-*; do cp "$d/screen.png" "dist/$(basename "$d").png"; done
+          sha256sum dist/*
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist && git commit -m "Add the tested folder copy of v2.2" && git push
