@@ -2,6 +2,7 @@ name: Folder package
 on:
   push:
     branches: ["claude/project-thread-plo6b2"]
+    paths: ["packaging/**"]
 permissions:
   contents: read
 jobs:
